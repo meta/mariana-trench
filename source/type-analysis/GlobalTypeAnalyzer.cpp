@@ -13,6 +13,7 @@
 #include <IFieldAnalysisUtil.h>
 #include <IRCode.h>
 #include <IRInstruction.h>
+#include <MethodUtil.h>
 
 #include <Resolver.h>
 #include <Show.h>
@@ -602,7 +603,7 @@ std::unique_ptr<GlobalTypeAnalyzer> GlobalTypeAnalysis::analyze(
         constant_propagation::gather_safely_inferable_ifield_candidates(
             scope,
             constant_propagation::gather_ifields_written_only_by_constructors(
-                scope),
+                scope, method::gather_method_handle_fields(scope)),
             {},
             *method_override_graph);
   }
