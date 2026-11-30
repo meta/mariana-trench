@@ -8,7 +8,9 @@
 #include <gtest/gtest.h>
 
 #include <Creators.h>
+#include <DexAnnotation.h>
 #include <DexClass.h>
+#include <DexMethodHandle.h>
 #include <IRAssembler.h>
 #include <Walkers.h>
 
@@ -648,6 +650,53 @@ TEST_F(MethodHandleFieldTypeTest, FieldPutThroughMethodHandle) {
 TEST_F(MethodHandleFieldTypeTest, FieldReadAfterMethodHandleCallInConstructor) {
   auto wps = analyze();
   EXPECT_TRUE(wps.get_field_type(copy_).is_top());
+}
+
+// Defensive (ART cannot read a method handle from an annotation): an
+// annotation holds a static-put method handle of `f`, which can store a value
+// of any type in it, although the only code that writes `f` stores a String.
+TEST_F(GlobalTypeAnalysisTest, FieldPutThroughMethodHandleOutsideCode) {
+  ClassCreator creator(DexType::make_type("LAnnotatedHandleWrites;"));
+  creator.set_super(type::java_lang_Object());
+  auto* field =
+      DexField::make_field("LAnnotatedHandleWrites;.f:Ljava/lang/Object;")
+          ->make_concrete(ACC_PUBLIC | ACC_STATIC);
+  creator.add_field(field);
+  auto* main = assembler::method_from_string(R"(
+    (method (public static) "LAnnotatedHandleWrites;.main:()V"
+     (
+      (const-string "value")
+      (move-result-pseudo-object v0)
+      (sput-object v0 "LAnnotatedHandleWrites;.f:Ljava/lang/Object;")
+      (return-void)
+     )
+    )
+  )");
+  creator.add_method(main);
+  auto* cls = creator.create();
+  auto annotation = std::make_unique<DexAnnotation>(
+      DexType::make_type("LAnno;"), DAV_RUNTIME);
+  annotation->add_element("value",
+                          std::make_unique<DexEncodedValueMethodHandle>(
+                              DexMethodHandle::make_method_handle(
+                                  METHOD_HANDLE_TYPE_STATIC_PUT, field)));
+  auto annotation_set = std::make_unique<DexAnnotationSet>();
+  annotation_set->add_annotation(std::move(annotation));
+  ASSERT_TRUE(cls->attach_annotation_set(std::move(annotation_set)));
+  stores[0].add_classes({cls});
+
+  auto scope = build_class_scope(stores);
+  walk::code(scope, [](DexMethod*, IRCode& code) {
+    if (!code.cfg_built()) {
+      code.build_cfg();
+    }
+  });
+  main->rstate.set_root();
+  auto options = test::make_default_options();
+  auto analysis = GlobalTypeAnalysis::make_default();
+  auto gta = analysis.analyze(scope, *options);
+
+  EXPECT_TRUE(gta->get_whole_program_state().get_field_type(field).is_top());
 }
 
 } // namespace marianatrench
