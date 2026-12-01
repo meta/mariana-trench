@@ -9,6 +9,8 @@
 #include <algorithm>
 
 #include <gtest/gtest.h>
+
+#include <DexUtil.h>
 #include <mariana-trench/CallGraph.h>
 #include <mariana-trench/Redex.h>
 #include <mariana-trench/tests/Test.h>
@@ -118,6 +120,7 @@ TEST_F(CallGraphTest, CallIndices) {
 
 TEST_F(CallGraphTest, ArtificialCallIndices) {
   Scope scope;
+  create_object_class();
 
   marianatrench::redex::create_void_method(scope, "LUtil;", "call");
   auto anonymous_class_callees = marianatrench::redex::create_methods(
@@ -636,6 +639,7 @@ TEST_F(CallGraphTest, LocalExtendsKeepInheritedImplementation) {
 
 TEST_F(CallGraphTest, ArtificialCalleeStats) {
   Scope scope;
+  create_object_class();
 
   marianatrench::redex::create_void_method(scope, "LUtil;", "call");
   marianatrench::redex::create_methods(

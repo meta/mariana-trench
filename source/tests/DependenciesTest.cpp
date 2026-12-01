@@ -10,6 +10,7 @@
 #include <gtest/gtest.h>
 
 #include <DexStore.h>
+#include <DexUtil.h>
 #include <RedexContext.h>
 
 #include <mariana-trench/Dependencies.h>
@@ -765,6 +766,7 @@ TEST_F(DependenciesTest, SuperCallResolution) {
 
 TEST_F(DependenciesTest, ArtificialCalleesInvoke) {
   Scope scope;
+  create_object_class();
 
   auto* dex_callee = marianatrench::redex::create_void_method(
       scope,

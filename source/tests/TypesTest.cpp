@@ -11,6 +11,7 @@
 
 #include <Creators.h>
 #include <DexStore.h>
+#include <DexUtil.h>
 #include <RedexContext.h>
 
 #include <mariana-trench/Filesystem.h>
@@ -233,6 +234,7 @@ TEST_F(TypesTest, LocalInvokeVirtualTypes) {
 
 TEST_F(TypesTest, GlobalInvokeVirtualTypes) {
   Scope scope;
+  create_object_class();
 
   auto* dex_callee =
       marianatrench::redex::create_void_method(scope, "LCallee;", "callee");
