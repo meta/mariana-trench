@@ -358,9 +358,10 @@ Model Model::at_callsite(
   // at_callsite() does not make sense if there is no callee
   mt_assert(callee != nullptr);
 
+  // Not frozen (see the header): freezing concerns the inference of the
+  // callee's own model, not the call sites that join it with other methods.
   Model model;
   model.modes_ = modes_;
-  model.frozen_ = frozen_;
   model.global_config_overrides_ = global_config_overrides_;
 
   auto maximum_source_sink_distance =

@@ -139,6 +139,9 @@ class Model final {
 
   using Modes = sparta::EnumBitSet<Mode>;
 
+  // A frozen part of a method's model replaces the parts of other models of
+  // the same method that are not frozen (e.g. from catch-all model generators),
+  // and the analysis of the method does not add to it.
   enum class FreezeKind : unsigned {
     Generations,
     ParameterSources,
@@ -195,7 +198,10 @@ class Model final {
   /* Copy the model and attach it to the given method. */
   Model instantiate(const Method* method, Context& context) const;
 
-  /* Return the callee model for the given callsite. */
+  /**
+   * Return the callee model for the given callsite. The result is not frozen,
+   * so that joining the models of the methods a call may run keeps all of them.
+   */
   Model at_callsite(
       const Method* caller,
       const Position* position,

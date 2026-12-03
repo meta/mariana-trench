@@ -540,6 +540,17 @@ TEST_P(IntegrationTest, ReturnsExpectedModel) {
       /* field_models_value */ test::parse_json(R"([])"),
       /* literal_models_value */ test::parse_json(R"([])")));
 
+  // Models for the methods of one test case, in `<test case>.models.json`.
+  auto case_models_path = path;
+  case_models_path.replace_extension(".models.json");
+  if (std::filesystem::exists(case_models_path)) {
+    registry.join_with(Registry(
+        context,
+        /* models_value */ JsonReader::parse_json_file(case_models_path),
+        /* field_models_value */ test::parse_json(R"([])"),
+        /* literal_models_value */ test::parse_json(R"([])")));
+  }
+
   Model external_method(
       context.methods->get("LExternal;.external:(LData;)V"),
       context,

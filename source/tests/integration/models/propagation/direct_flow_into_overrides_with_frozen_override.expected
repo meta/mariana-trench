@@ -1,0 +1,181 @@
+{
+  "metadata" :
+  {
+    "@generated" : true
+  },
+  "models" :
+  [
+    {
+      "method" : "LBase;.m:(LData;)LData;",
+      "position" :
+      {
+        "path" : "Base.java"
+      },
+      "propagation" :
+      [
+        {
+          "input" : "Argument(1)",
+          "output" :
+          [
+            {
+              "call_info" :
+              {
+                "call_kind" : "Propagation",
+                "port" : "Return"
+              },
+              "kinds" :
+              [
+                {
+                  "kind" : "LocalReturn",
+                  "output_paths" :
+                  {
+                    "" : 0
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "issues" :
+      [
+        {
+          "callee" : "LSink;.sink:(LData;)V",
+          "position" :
+          {
+            "line" : 3,
+            "path" : "Flow.java"
+          },
+          "rule" : 1,
+          "sink_index" : "0",
+          "sinks" :
+          [
+            {
+              "call_info" :
+              {
+                "call_kind" : "Origin",
+                "port" : "Argument(1)",
+                "position" :
+                {
+                  "line" : 3,
+                  "path" : "Flow.java"
+                }
+              },
+              "kinds" :
+              [
+                {
+                  "callee_interval" :
+                  [
+                    10,
+                    11
+                  ],
+                  "kind" : "TestSink",
+                  "origins" :
+                  [
+                    {
+                      "method" : "LSink;.sink:(LData;)V",
+                      "port" : "Argument(1)"
+                    }
+                  ],
+                  "preserves_type_context" : true
+                }
+              ]
+            }
+          ],
+          "sources" :
+          [
+            {
+              "call_info" :
+              {
+                "call_kind" : "Origin",
+                "port" : "Return",
+                "position" :
+                {
+                  "line" : 1,
+                  "path" : "Flow.java"
+                }
+              },
+              "kinds" :
+              [
+                {
+                  "callee_interval" :
+                  [
+                    10,
+                    11
+                  ],
+                  "kind" : "TestSource",
+                  "origins" :
+                  [
+                    {
+                      "method" : "LSource;.source:()LData;",
+                      "port" : "Return"
+                    }
+                  ],
+                  "preserves_type_context" : true
+                }
+              ],
+              "local_positions" :
+              [
+                {
+                  "line" : 2
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "method" : "LFlow;.flow:(LBase;LSource;LSink;)V",
+      "position" :
+      {
+        "line" : 0,
+        "path" : "Flow.java"
+      }
+    },
+    {
+      "freeze" :
+      [
+        "propagation"
+      ],
+      "method" : "LFrozenOverride;.m:(LData;)LData;",
+      "position" :
+      {
+        "path" : "FrozenOverride.java"
+      }
+    },
+    {
+      "method" : "LOverride;.m:(LData;)LData;",
+      "position" :
+      {
+        "path" : "Override.java"
+      },
+      "propagation" :
+      [
+        {
+          "input" : "Argument(1)",
+          "output" :
+          [
+            {
+              "call_info" :
+              {
+                "call_kind" : "Propagation",
+                "port" : "Return"
+              },
+              "kinds" :
+              [
+                {
+                  "kind" : "LocalReturn",
+                  "output_paths" :
+                  {
+                    "" : 0
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

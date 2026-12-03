@@ -1,0 +1,8 @@
+[
+  {
+    "method": "LFrozenOverride;.m:(LData;)LData;",
+    "freeze": [
+      "propagation"
+    ]
+  }
+]
