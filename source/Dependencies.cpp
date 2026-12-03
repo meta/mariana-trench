@@ -36,7 +36,7 @@ Dependencies::Dependencies(
   auto queue = sparta::work_queue<const Method*>(
       [&](const Method* caller) {
         auto add_dependency = [&](const CallTarget& call_target) {
-          if (!call_target.resolved()) {
+          if (!call_target.resolved() && !call_target.is_virtual()) {
             return;
           }
           auto* code = caller->get_code();
@@ -49,27 +49,35 @@ Dependencies::Dependencies(
             return;
           }
 
-          dependencies_.update(
-              call_target.resolved_base_callee(),
-              [&](const Method* /* method */,
-                  std::unordered_set<const Method*>& dependencies,
-                  bool /* is_new */) { dependencies.insert(caller); });
+          if (call_target.resolved()) {
+            dependencies_.update(
+                call_target.resolved_base_callee(),
+                [&](const Method* /* method */,
+                    std::unordered_set<const Method*>& dependencies,
+                    bool /* is_new */) { dependencies.insert(caller); });
+          }
 
           if (!call_target.is_virtual()) {
             // We don't add a dependency for overrides of direct invocations.
             return;
           }
 
-          model = registry.get(call_target.resolved_base_callee());
+          // A call whose target is unknown depends on every method it may
+          // run, which `overrides()` lists, when its call sites join them.
+          if (call_target.resolved()) {
+            model = registry.get(call_target.resolved_base_callee());
 
-          if (model.no_join_virtual_overrides()) {
+            if (model.no_join_virtual_overrides()) {
+              return;
+            }
+
+            if (heuristics.warn_override_threshold() &&
+                overrides.get(call_target.resolved_base_callee()).size() >=
+                    *(heuristics.warn_override_threshold())) {
+              warn_many_overrides.insert(call_target.resolved_base_callee());
+            }
+          } else if (!call_target.joins_possible_targets(heuristics)) {
             return;
-          }
-
-          if (heuristics.warn_override_threshold() &&
-              overrides.get(call_target.resolved_base_callee()).size() >=
-                  *(heuristics.warn_override_threshold())) {
-            warn_many_overrides.insert(call_target.resolved_base_callee());
           }
 
           for (const auto* override : call_target.overrides()) {

@@ -1,0 +1,8 @@
+[
+  {
+    "method": "LFrozenTarget;.m:(LData;)LData;",
+    "freeze": [
+      "propagation"
+    ]
+  }
+]

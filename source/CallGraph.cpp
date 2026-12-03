@@ -13,6 +13,7 @@
 
 #include <sparta/WorkQueue.h>
 
+#include <DexUtil.h>
 #include <GraphUtil.h>
 #include <IRInstruction.h>
 #include <Resolver.h>
@@ -707,6 +708,52 @@ bool is_field_or_invoke_instruction(const IRInstruction* instruction) {
       opcode::is_a_method_invoke(instruction->opcode());
 }
 
+using PossibleTargetsOfUnknownCalls = InsertOnlyConcurrentMap<
+    const DexMethodRef*,
+    std::unordered_set<const Method*>>;
+
+// The methods that a virtual, interface or super call whose target is unknown
+// may run, or nullptr if it can run none of the program's methods. For a super
+// call they are a superset: they include the caller itself and overrides below
+// the named class, which the call never runs. A type
+// missing from the input may make any of them the target: in `class D extends
+// Missing implements I`, where `Missing` may declare `fire()`, the target of
+// `d.fire()` is unknown, and `I.fire()` is one of the methods it may run.
+const std::unordered_set<const Method*>* MT_NULLABLE
+possible_targets_of_unknown_call(
+    const IRInstruction* instruction,
+    Methods& method_factory,
+    const PossibleCallTargets& possible_call_targets,
+    PossibleTargetsOfUnknownCalls& possible_targets_of_unknown_calls) {
+  auto search = opcode_to_search(instruction);
+  auto* reference = instruction->get_method();
+  if (search == MethodSearch::Direct || search == MethodSearch::Static) {
+    return nullptr;
+  }
+  // The targets depend only on the reference: `for_each` uses the search only
+  // to visit nothing for the Direct and Static searches returned above.
+  const auto* targets =
+      possible_targets_of_unknown_calls
+          .get_or_create_and_assert_equal(
+              reference,
+              [&](const DexMethodRef*) {
+                std::unordered_set<const Method*> methods;
+                possible_call_targets.for_each(
+                    reference,
+                    search,
+                    /* resolved */ nullptr,
+                    [&](const DexMethod* method) {
+                      // Calls that dispatch run only virtual methods.
+                      if (method->is_virtual()) {
+                        methods.insert(method_factory.get(method));
+                      }
+                    });
+                return methods;
+              })
+          .first;
+  return targets->empty() ? nullptr : targets;
+}
+
 InstructionCallGraphInformation process_instruction(
     const Method* caller,
     const IRInstruction* instruction,
@@ -724,7 +771,9 @@ InstructionCallGraphInformation process_instruction(
     Overrides& override_factory,
     MethodMappings& method_mappings,
     std::unordered_map<std::string, TextualOrderIndex>&
-        sink_textual_order_index) {
+        sink_textual_order_index,
+    const PossibleCallTargets& possible_call_targets,
+    PossibleTargetsOfUnknownCalls& possible_targets_of_unknown_calls) {
   InstructionCallGraphInformation instruction_information;
 
   if (is_field_instruction(instruction)) {
@@ -768,6 +817,18 @@ InstructionCallGraphInformation process_instruction(
 
   const DexMethod* dex_callee = resolve_call(types, caller, instruction);
   if (!dex_callee) {
+    const auto* possible_targets = possible_targets_of_unknown_call(
+        instruction,
+        method_factory,
+        possible_call_targets,
+        possible_targets_of_unknown_calls);
+    if (possible_targets != nullptr) {
+      instruction_information.callee = CallTarget::unknown_target_call(
+          instruction,
+          possible_targets,
+          update_index(
+              sink_textual_order_index, ::show(instruction->get_method())));
+    }
     return instruction_information;
   }
 
@@ -960,6 +1021,24 @@ CallTarget CallTarget::virtual_call(
       overrides);
 }
 
+CallTarget CallTarget::unknown_target_call(
+    const IRInstruction* instruction,
+    const std::unordered_set<const Method*>* possible_targets,
+    TextualOrderIndex call_index) {
+  mt_assert(possible_targets != nullptr);
+  // The possible targets may be declared in supertypes of the receiver's
+  // class, so no receiver type filters them.
+  return CallTarget(
+      instruction,
+      /* resolved_base_callee */ nullptr,
+      CallKind::Normal,
+      call_index,
+      /* receiver_type */ nullptr,
+      /* receiver_local_extends */ nullptr,
+      /* receiver_extends */ nullptr,
+      /* overrides */ possible_targets);
+}
+
 CallTarget CallTarget::from_call_instruction(
     const Method* caller,
     const IRInstruction* instruction,
@@ -1020,8 +1099,12 @@ bool CallTarget::FilterOverrides::operator()(const Method* method) const {
   return false;
 }
 
+bool CallTarget::joins_possible_targets(const Heuristics& heuristics) const {
+  mt_assert(!resolved() && is_virtual());
+  return overrides_->size() < heuristics.join_override_threshold();
+}
+
 CallTarget::OverridesRange CallTarget::overrides() const {
-  mt_assert(resolved());
   mt_assert(is_virtual());
 
   FilterOverrides filter{/* extends */ receiver_extends_,
@@ -1111,6 +1194,7 @@ std::ostream& operator<<(std::ostream& out, const FieldTarget& field_target) {
 }
 
 CallGraph::CallGraph(
+    const DexStoresVector& stores,
     const Options& options,
     const Types& types,
     const ClassHierarchies& class_hierarchies,
@@ -1127,6 +1211,8 @@ CallGraph::CallGraph(
       overrides_(override_factory) {
   ConcurrentSet<const Method*> worklist;
   ConcurrentSet<const Method*> processed;
+  auto scope = build_class_scope(stores);
+  PossibleCallTargets possible_call_targets(scope);
   for (const Method* method : method_factory) {
     worklist.insert(method);
   }
@@ -1204,7 +1290,9 @@ CallGraph::CallGraph(
                   field_factory,
                   override_factory,
                   method_mappings,
-                  sink_textual_order_index);
+                  sink_textual_order_index,
+                  possible_call_targets,
+                  possible_targets_of_unknown_calls_);
               if (instruction_information.artificial_callees.size() > 0) {
                 artificial_callees.emplace(
                     instruction, instruction_information.artificial_callees);
@@ -1437,10 +1525,12 @@ Json::Value CallGraph::to_json(const Method* method) const {
     std::unordered_set<const Method*> static_callees;
     std::unordered_set<const Method*> virtual_callees;
     for (const auto& [instruction, call_target] : resolved_callee->second) {
-      if (!call_target.resolved()) {
+      if (!call_target.resolved() && !call_target.is_virtual()) {
         continue;
       } else if (call_target.is_virtual()) {
-        virtual_callees.insert(call_target.resolved_base_callee());
+        if (call_target.resolved()) {
+          virtual_callees.insert(call_target.resolved_base_callee());
+        }
         const auto& overrides = call_target.overrides();
         if (std::distance(overrides.begin(), overrides.end()) >
             Heuristics::singleton().join_override_threshold()) {

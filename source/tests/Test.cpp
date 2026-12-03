@@ -102,6 +102,7 @@ Context make_context(const DexStore& store) {
   auto shims = ShimGeneration::run(context, method_mappings);
   shims.add_intent_routing_analyzer(std::move(intent_routing_analyzer));
   context.call_graph = std::make_unique<CallGraph>(
+      context.stores,
       *context.options,
       *context.types,
       *context.class_hierarchies,

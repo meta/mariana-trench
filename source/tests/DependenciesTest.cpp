@@ -14,6 +14,7 @@
 #include <RedexContext.h>
 
 #include <mariana-trench/Dependencies.h>
+#include <mariana-trench/Heuristics.h>
 #include <mariana-trench/Redex.h>
 #include <mariana-trench/tests/Test.h>
 
@@ -60,6 +61,7 @@ Context test_dependencies(const Scope& scope) {
       context.stores);
   context.fields = std::make_unique<Fields>();
   context.call_graph = std::make_unique<CallGraph>(
+      context.stores,
       *context.options,
       *context.types,
       *context.class_hierarchies,
@@ -1006,4 +1008,92 @@ TEST_F(DependenciesTest, ArtificialCalleesIput) {
       dependencies.dependencies(anonymous_two),
       testing::UnorderedElementsAre(task));
   EXPECT_TRUE(dependencies.dependencies(task).empty());
+}
+
+TEST_F(DependenciesTest, UnknownTargetDependsOnPossibleTargets) {
+  Scope scope;
+  create_object_class();
+
+  // `Missing` is not in the program, so the target of `Missing.m` on a `D` is
+  // unknown; `Subclass.m` is the one method of the program it may run.
+  auto* dex_subclass_m = marianatrench::redex::create_void_method(
+      scope,
+      "LSubclass;",
+      "m",
+      /* parameter_types */ "",
+      /* return_type */ "V",
+      /* super */ DexType::make_type("LMissing;"));
+  marianatrench::redex::create_class(
+      scope, "LD;", DexType::make_type("LMissing;"));
+  auto* dex_caller = marianatrench::redex::create_method(scope, "LCaller;", R"(
+    (method (public static) "LCaller;.run:()V"
+     (
+      (new-instance "LD;")
+      (move-result-pseudo-object v0)
+      (invoke-virtual (v0) "LMissing;.m:()V")
+      (return-void)
+     )
+    )
+  )");
+
+  auto context = test_dependencies(scope);
+  auto* caller = context.methods->get(dex_caller);
+  auto callees = context.call_graph->callees(caller);
+  ASSERT_EQ(callees.size(), 1);
+  EXPECT_FALSE(callees.front().resolved());
+  EXPECT_TRUE(callees.front().joins_possible_targets(*context.heuristics));
+  EXPECT_THAT(
+      context.dependencies->dependencies(context.methods->get(dex_subclass_m)),
+      testing::UnorderedElementsAre(caller));
+}
+
+TEST_F(DependenciesTest, UnknownTargetWithManyPossibleTargetsDependsOnNone) {
+  Scope scope;
+  create_object_class();
+
+  // As many possible targets as the join threshold: call sites keep the
+  // obscure model of the call, as they do for a resolved callee with that
+  // many overrides, so the caller depends on none of them.
+  std::vector<const DexMethod*> dex_possible_targets;
+  for (std::uint32_t i = 0;
+       i < Heuristics::singleton().join_override_threshold();
+       ++i) {
+    dex_possible_targets.push_back(
+        marianatrench::redex::create_void_method(
+            scope,
+            fmt::format("LSubclass{};", i),
+            "m",
+            /* parameter_types */ "",
+            /* return_type */ "V",
+            /* super */ DexType::make_type("LMissing;")));
+  }
+  marianatrench::redex::create_class(
+      scope, "LD;", DexType::make_type("LMissing;"));
+  auto* dex_caller = marianatrench::redex::create_method(scope, "LCaller;", R"(
+    (method (public static) "LCaller;.run:()V"
+     (
+      (new-instance "LD;")
+      (move-result-pseudo-object v0)
+      (invoke-virtual (v0) "LMissing;.m:()V")
+      (return-void)
+     )
+    )
+  )");
+
+  auto context = test_dependencies(scope);
+  auto* caller = context.methods->get(dex_caller);
+  auto callees = context.call_graph->callees(caller);
+  ASSERT_EQ(callees.size(), 1);
+  const auto& call_target = callees.front();
+  EXPECT_FALSE(call_target.resolved());
+  auto possible_targets = call_target.overrides();
+  EXPECT_EQ(
+      std::distance(possible_targets.begin(), possible_targets.end()),
+      context.heuristics->join_override_threshold());
+  EXPECT_FALSE(call_target.joins_possible_targets(*context.heuristics));
+  for (const auto* dex_possible_target : dex_possible_targets) {
+    EXPECT_TRUE(context.dependencies
+                    ->dependencies(context.methods->get(dex_possible_target))
+                    .empty());
+  }
 }

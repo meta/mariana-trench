@@ -100,6 +100,7 @@ TEST_P(JsonModelGeneratorIntegrationTest, CompareModels) {
       *context.methods,
       context.stores);
   context.call_graph = std::make_unique<CallGraph>(
+      context.stores,
       *context.options,
       *context.types,
       *context.class_hierarchies,

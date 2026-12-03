@@ -16,6 +16,7 @@
 #include <json/json.h>
 
 #include <ConcurrentContainers.h>
+#include <DexStore.h>
 
 #include <mariana-trench/Access.h>
 #include <mariana-trench/ClassHierarchies.h>
@@ -94,6 +95,16 @@ class CallTarget final {
       CallKind call_kind,
       TextualOrderIndex call_index);
 
+  /*
+   * Call target for a virtual, interface or super call whose target is
+   * unknown. `possible_targets` lists the methods it may run (see
+   * `PossibleCallTargets`), which `overrides()` returns.
+   */
+  static CallTarget unknown_target_call(
+      const IRInstruction* instruction,
+      const std::unordered_set<const Method*>* possible_targets,
+      TextualOrderIndex call_index);
+
   static CallTarget from_call_instruction(
       const Method* caller,
       const IRInstruction* instruction,
@@ -152,9 +163,19 @@ class CallTarget final {
 
   /**
    * For a virtual call, returns all overriding methods that could be called.
-   * This does not include the resolved base callee.
+   * This does not include the resolved base callee. For a call whose target is
+   * unknown, returns the methods it may run.
    */
   OverridesRange overrides() const;
+
+  /**
+   * For a virtual call whose target is unknown, whether a call site joins the
+   * models of the methods it may run. As for the overrides of a resolved
+   * callee (see `JoinOverrideGenerator`), it does so only when there are fewer
+   * than `join_override_threshold`; otherwise the call keeps the obscure model
+   * of an unresolved call.
+   */
+  bool joins_possible_targets(const Heuristics& heuristics) const;
 
   CallKind call_kind() const {
     return call_kind_;
@@ -291,6 +312,7 @@ struct CallGraphStats {
 class CallGraph final {
  public:
   explicit CallGraph(
+      const DexStoresVector& stores,
       const Options& options,
       const Types& types,
       const ClassHierarchies& class_hierarchies,
@@ -370,6 +392,12 @@ class CallGraph final {
   const ClassHierarchies& class_hierarchies_;
   const Overrides& overrides_;
 
+  // For each method reference, the methods a call to it with an unknown target
+  // may run.
+  InsertOnlyConcurrentMap<
+      const DexMethodRef*,
+      std::unordered_set<const Method*>>
+      possible_targets_of_unknown_calls_;
   ConcurrentMap<
       const Method*,
       std::unordered_map<const IRInstruction*, CallTarget>>

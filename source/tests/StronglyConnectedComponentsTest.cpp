@@ -56,6 +56,7 @@ Context test_components(const Scope& scope) {
       context.stores);
   context.fields = std::make_unique<Fields>();
   context.call_graph = std::make_unique<CallGraph>(
+      context.stores,
       *context.options,
       *context.types,
       *context.class_hierarchies,

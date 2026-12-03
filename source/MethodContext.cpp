@@ -69,6 +69,24 @@ Model MethodContext::model_at_callsite(
         context_,
         Model::Mode::SkipAnalysis | Model::Mode::AddViaObscureFeature);
     model.add_taint_in_taint_out(context_, call_target.instruction());
+    if (!call_target.is_virtual() ||
+        !call_target.joins_possible_targets(*context_.heuristics)) {
+      return model;
+    }
+    // A virtual call whose target is unknown may run any of these methods.
+    for (const auto* possible_target : call_target.overrides()) {
+      model.join_with(registry.get(possible_target)
+                          .at_callsite(
+                              caller,
+                              position,
+                              context_,
+                              source_register_types,
+                              source_constant_arguments,
+                              class_interval_context));
+    }
+    model.approximate(
+        FeatureMayAlwaysSet{feature_factory.get_widen_broadening_feature()},
+        *context_.heuristics);
     return model;
   }
 

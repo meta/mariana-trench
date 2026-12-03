@@ -176,6 +176,7 @@ MethodMappings initialize_context(Context& context) {
   Timer call_graph_timer;
   LOG(1, "Building call graph...");
   context.call_graph = std::make_unique<CallGraph>(
+      context.stores,
       *context.options,
       *context.types,
       *context.class_hierarchies,

@@ -516,6 +516,7 @@ TEST_P(IntegrationTest, ReturnsExpectedModel) {
       *context.methods,
       context.stores);
   context.call_graph = std::make_unique<CallGraph>(
+      context.stores,
       *context.options,
       *context.types,
       *context.class_hierarchies,
