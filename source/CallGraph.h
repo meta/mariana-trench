@@ -53,11 +53,13 @@ class CallTarget final {
   struct FilterOverrides {
     bool operator()(const Method*) const;
 
+    // The types a receiver may have: those inferred by the global type
+    // analysis, else `receiver_type` and the types that extend it. An override
+    // is kept when one of them declares it or may inherit it from a superclass.
     const std::unordered_set<const DexType*>* MT_NULLABLE extends;
-    // Receiver types inferred by the global type analysis, if any. A receiver
-    // of one of these types that does not declare the method runs the
-    // implementation it inherits from a superclass, so that override is kept.
-    const std::unordered_set<const DexType*>* MT_NULLABLE local_extends;
+    const DexType* MT_NULLABLE receiver_type;
+    // Set whenever `extends` is.
+    const ClassHierarchies* MT_NULLABLE class_hierarchies;
   };
 
  public:
@@ -199,6 +201,7 @@ class CallTarget final {
       const std::unordered_set<const DexType*>* MT_NULLABLE
           receiver_local_extends,
       const std::unordered_set<const DexType*>* MT_NULLABLE receiver_extends,
+      const ClassHierarchies* MT_NULLABLE class_hierarchies,
       const std::unordered_set<const Method*>* MT_NULLABLE overrides);
 
  private:
@@ -211,6 +214,9 @@ class CallTarget final {
   const std::unordered_set<const DexType*>* MT_NULLABLE receiver_local_extends_;
   // All possible types that extend the receiver.
   const std::unordered_set<const DexType*>* MT_NULLABLE receiver_extends_;
+  // The hierarchies `receiver_extends_` comes from. The same for every call
+  // target of an analysis, so not part of its identity.
+  const ClassHierarchies* MT_NULLABLE class_hierarchies_;
   const std::unordered_set<const Method*>* MT_NULLABLE overrides_;
 };
 

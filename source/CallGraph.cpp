@@ -65,32 +65,61 @@ const DexMethod* MT_NULLABLE resolve_call(
     case OPCODE_INVOKE_STATIC:
     case OPCODE_INVOKE_SUPER: {
       // No need to consider the runtime type.
-      method = resolve_method_deprecated(
-          dex_method_reference,
-          opcode_to_search(instruction->opcode()),
-          caller->dex_method());
+      method = resolve_invoke_method(instruction, caller->dex_method());
       break;
     }
     case OPCODE_INVOKE_VIRTUAL:
     case OPCODE_INVOKE_INTERFACE: {
+      method = resolve_invoke_method(instruction, caller->dex_method());
+      if (method != nullptr && !method->is_virtual()) {
+        // A non-virtual method is selected without dispatch (JVMS 5.4.6). The
+        // lifecycle methods call constructors this way.
+        break;
+      }
+
       // Use the inferred runtime type to refine the call.
       const DexType* type = types.receiver_type(caller, instruction);
       const DexClass* klass = type ? type_class(type) : nullptr;
       if (!klass) {
-        method = resolve_method_deprecated(
-            dex_method_reference, MethodSearch::Virtual);
-      } else {
-        method = resolve_method_deprecated(
-            klass,
-            dex_method_reference->get_name(),
-            dex_method_reference->get_proto(),
-            MethodSearch::Virtual);
+        break;
       }
-
-      if (!method) {
-        // `MethodSearch::Virtual` returns null for interface methods.
-        method = resolve_method_deprecated(
-            dex_method_reference, MethodSearch::InterfaceVirtual);
+      // The receiver type can be an interface, such as the declared type of a
+      // parameter.
+      auto* receiver_method = resolve_method(
+          klass,
+          dex_method_reference->get_name(),
+          dex_method_reference->get_proto(),
+          is_interface(klass) ? MethodSearch::Interface
+                              : MethodSearch::Virtual);
+      if (type::check_cast(
+              klass->get_type(), dex_method_reference->get_class())) {
+        // On a receiver of the referenced type, nullptr means the target is
+        // unknown, unless the reference resolves to a class method: every
+        // receiver's class chain holds that method or an override of it, which
+        // runs ahead of any interface method (JVMS 5.4.6). A lookup through an
+        // interface receiver type finds nothing for such a method when the
+        // interface does not redeclare it, as for `Object.hashCode()` on a
+        // receiver of type `Comparable`. An invoke-interface that names such a
+        // method on the interface (`Comparable.hashCode()`, which javac emits
+        // since JDK 18) gets no callee: the Interface search never returns a
+        // method of `java.lang.Object`.
+        if (receiver_method != nullptr || method == nullptr ||
+            is_interface(type_class(method->get_class()))) {
+          method = receiver_method;
+        }
+        break;
+      }
+      // A receiver type that is not provably of the referenced type, such as
+      // the join of two classes implementing the referenced interface, or a
+      // class that implements it through a supertype missing from the input,
+      // determines the target only through a method of its class chain: every
+      // runtime class runs that method or an override of it, ahead of any
+      // default method. A default method found through the type's interfaces
+      // can be the wrong one: the runtime class may implement interfaces that
+      // the type does not, with more specific default methods.
+      if (receiver_method != nullptr &&
+          !is_interface(type_class(receiver_method->get_class()))) {
+        method = receiver_method;
       }
       break;
     }
@@ -931,6 +960,7 @@ CallTarget::CallTarget(
     const std::unordered_set<const DexType*>* MT_NULLABLE
         receiver_local_extends,
     const std::unordered_set<const DexType*>* MT_NULLABLE receiver_extends,
+    const ClassHierarchies* MT_NULLABLE class_hierarchies,
     const std::unordered_set<const Method*>* MT_NULLABLE overrides)
     : instruction_(instruction),
       resolved_base_callee_(resolved_base_callee),
@@ -939,6 +969,7 @@ CallTarget::CallTarget(
       receiver_type_(receiver_type),
       receiver_local_extends_(receiver_local_extends),
       receiver_extends_(receiver_extends),
+      class_hierarchies_(class_hierarchies),
       overrides_(overrides) {}
 
 CallTarget CallTarget::static_call(
@@ -968,6 +999,7 @@ CallTarget CallTarget::direct_call(
       /* receiver_type */ receiver_type,
       /* receiver_local_extends */ nullptr,
       /* receiver_extends */ nullptr,
+      /* class_hierarchies */ nullptr,
       /* overrides */ nullptr);
 }
 
@@ -1018,6 +1050,7 @@ CallTarget CallTarget::virtual_call(
       receiver_type,
       receiver_local_extends,
       receiver_extends,
+      &class_hierarchies,
       overrides);
 }
 
@@ -1036,6 +1069,7 @@ CallTarget CallTarget::unknown_target_call(
       /* receiver_type */ nullptr,
       /* receiver_local_extends */ nullptr,
       /* receiver_extends */ nullptr,
+      /* class_hierarchies */ nullptr,
       /* overrides */ possible_targets);
 }
 
@@ -1076,27 +1110,48 @@ bool CallTarget::FilterOverrides::operator()(const Method* method) const {
   if (extends == nullptr || extends->count(method_class) > 0) {
     return true;
   }
-  if (local_extends == nullptr) {
-    return false;
-  }
+  // A receiver of a type that extends `method_class` runs the method that the
+  // lookup from its class selects, which can be this override. A lookup that a
+  // type missing from the input leaves undecided (nullptr) may select it too.
   const DexString* MT_NULLABLE name = nullptr;
-  for (const auto* type : *local_extends) {
-    if (!type::check_cast(type, /* base_type */ method_class)) {
-      continue;
-    }
+  auto may_select = [&](const DexType* type) {
     const auto* klass = type_class(type);
     if (klass == nullptr) {
-      continue;
+      return false;
     }
     if (name == nullptr) {
       name = DexString::get_string(method->get_name());
     }
-    if (resolve_virtual(klass, name, method->get_proto()) ==
-        method->dex_method()) {
-      return true;
-    }
+    const auto* selected = resolve_virtual(klass, name, method->get_proto());
+    return selected == nullptr || selected == method->dex_method();
+  };
+  auto is_receiver_type = [&](const DexType* type) {
+    return type == receiver_type || extends->count(type) > 0;
+  };
+  if (receiver_type == method_class && may_select(receiver_type)) {
+    return true;
   }
-  return false;
+  if (method_class == type::java_lang_Object()) {
+    // Every type extends `Object`, and `ClassHierarchies` does not list them.
+    return (receiver_type != nullptr && may_select(receiver_type)) ||
+        std::any_of(extends->begin(), extends->end(), may_select);
+  }
+  // Visit the smaller of the two sets whose intersection is wanted.
+  mt_assert(class_hierarchies != nullptr);
+  const auto& method_class_extends = class_hierarchies->extends(method_class);
+  if (method_class_extends.size() <= extends->size()) {
+    return std::any_of(
+        method_class_extends.begin(),
+        method_class_extends.end(),
+        [&](const DexType* type) {
+          return is_receiver_type(type) && may_select(type);
+        });
+  }
+  auto extends_method_class = [&](const DexType* type) {
+    return method_class_extends.count(type) > 0 && may_select(type);
+  };
+  return (receiver_type != nullptr && extends_method_class(receiver_type)) ||
+      std::any_of(extends->begin(), extends->end(), extends_method_class);
 }
 
 bool CallTarget::joins_possible_targets(const Heuristics& heuristics) const {
@@ -1108,10 +1163,12 @@ CallTarget::OverridesRange CallTarget::overrides() const {
   mt_assert(is_virtual());
 
   FilterOverrides filter{/* extends */ receiver_extends_,
-                         /* local_extends */ nullptr};
+                         /* receiver_type */ receiver_type_,
+                         /* class_hierarchies */ class_hierarchies_};
   if (receiver_local_extends_ && receiver_local_extends_->size() > 0) {
     filter = FilterOverrides{/* extends */ receiver_local_extends_,
-                             /* local_extends */ receiver_local_extends_};
+                             /* receiver_type */ nullptr,
+                             /* class_hierarchies */ class_hierarchies_};
   }
 
   return boost::make_iterator_range(

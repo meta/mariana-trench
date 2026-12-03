@@ -11,6 +11,7 @@
 #include <gtest/gtest.h>
 
 #include <DexUtil.h>
+
 #include <mariana-trench/CallGraph.h>
 #include <mariana-trench/Redex.h>
 #include <mariana-trench/tests/Test.h>
@@ -36,6 +37,30 @@ bool call_target_indices_are_equal(
             target2.resolved_base_callee() &&
             target1.call_index() == target2.call_index();
       });
+}
+
+void make_interface(const DexType* type) {
+  type_class(type)->set_access(ACC_PUBLIC | ACC_INTERFACE | ACC_ABSTRACT);
+}
+
+void set_interfaces(
+    const DexType* type,
+    const std::vector<const DexType*>& interfaces) {
+  DexTypeList::ContainerType list;
+  for (const auto* interface : interfaces) {
+    list.push_back(const_cast<DexType*>(interface));
+  }
+  type_class(type)->set_interfaces(
+      DexTypeList::make_type_list(std::move(list)));
+}
+
+const Method* MT_NULLABLE
+single_callee(const Context& context, const DexMethod* dex_method) {
+  auto callees = context.call_graph->callees(context.methods->get(dex_method));
+  if (callees.size() != 1) {
+    return nullptr;
+  }
+  return callees[0].resolved_base_callee();
 }
 
 } // namespace
@@ -719,6 +744,440 @@ TEST_F(CallGraphTest, ArtificialCalleeStats) {
   EXPECT_EQ(stats.artificial_callsites_stats.max, 2);
   EXPECT_DOUBLE_EQ(
       stats.artificial_callsites_stats.percentage_above_threshold, 0);
+}
+
+TEST_F(CallGraphTest, InterfaceSuperCallResolvesInTheInterface) {
+  Scope scope;
+
+  // `Greeter.super.greet()` in `Child extends Base implements Greeter` runs
+  // `Greeter.greet`, not `Base.greet`.
+  auto* dex_greeter_greet =
+      marianatrench::redex::create_void_method(scope, "LGreeter;", "greet");
+  make_interface(dex_greeter_greet->get_class());
+  auto* dex_base_greet =
+      marianatrench::redex::create_void_method(scope, "LBase;", "greet");
+  auto* dex_method = marianatrench::redex::create_method(
+      scope,
+      "LChild;",
+      R"(
+        (method (public) "LChild;.run:()V"
+         (
+          (load-param-object v0)
+          (invoke-super (v0) "LGreeter;.greet:()V")
+          (return-void)
+         )
+        )
+      )",
+      /* super */ dex_base_greet->get_class());
+  set_interfaces(dex_method->get_class(), {dex_greeter_greet->get_class()});
+
+  DexStore store("stores");
+  store.add_classes(scope);
+  auto context = test::make_context(store);
+
+  EXPECT_EQ(
+      single_callee(context, dex_method),
+      context.methods->get(dex_greeter_greet));
+}
+
+TEST_F(CallGraphTest, SuperCallResolvesToInheritedDefaultMethod) {
+  Scope scope;
+  create_object_class();
+
+  // `super.greet()` in `Child extends Base`, where `Base implements Greeter`
+  // and only inherits the default method `Greeter.greet`.
+  auto* dex_greeter_greet =
+      marianatrench::redex::create_void_method(scope, "LGreeter;", "greet");
+  make_interface(dex_greeter_greet->get_class());
+  auto* dex_base = marianatrench::redex::create_class(scope, "LBase;");
+  set_interfaces(dex_base->get_type(), {dex_greeter_greet->get_class()});
+  auto* dex_method = marianatrench::redex::create_method(
+      scope,
+      "LChild;",
+      R"(
+        (method (public) "LChild;.greet:()V"
+         (
+          (load-param-object v0)
+          (invoke-super (v0) "LBase;.greet:()V")
+          (return-void)
+         )
+        )
+      )",
+      /* super */ dex_base->get_type());
+
+  DexStore store("stores");
+  store.add_classes(scope);
+  auto context = test::make_context(store);
+
+  EXPECT_EQ(
+      single_callee(context, dex_method),
+      context.methods->get(dex_greeter_greet));
+}
+
+TEST_F(CallGraphTest, ReceiverTypeResolvesToMostSpecificDefaultMethod) {
+  Scope scope;
+  create_object_class();
+
+  // `Loud extends Greeter` overrides the default method `greet`, and
+  // `Base implements Loud`. A call to `Greeter.greet` on a `Base` runs
+  // `Loud.greet`.
+  auto* dex_greeter_greet =
+      marianatrench::redex::create_void_method(scope, "LGreeter;", "greet");
+  make_interface(dex_greeter_greet->get_class());
+  auto* dex_loud_greet =
+      marianatrench::redex::create_void_method(scope, "LLoud;", "greet");
+  make_interface(dex_loud_greet->get_class());
+  set_interfaces(dex_loud_greet->get_class(), {dex_greeter_greet->get_class()});
+  auto* dex_base = marianatrench::redex::create_class(scope, "LBase;");
+  set_interfaces(dex_base->get_type(), {dex_loud_greet->get_class()});
+  auto* dex_method = marianatrench::redex::create_method(scope, "LCaller;", R"(
+    (method (public static) "LCaller;.run:()V"
+     (
+      (new-instance "LBase;")
+      (move-result-pseudo-object v0)
+      (invoke-interface (v0) "LGreeter;.greet:()V")
+      (return-void)
+     )
+    )
+  )");
+
+  DexStore store("stores");
+  store.add_classes(scope);
+  auto context = test::make_context(store);
+
+  EXPECT_EQ(
+      single_callee(context, dex_method), context.methods->get(dex_loud_greet));
+}
+
+TEST_F(CallGraphTest, UnknownTargetOnReceiverTypeStaysUnknown) {
+  Scope scope;
+  create_object_class();
+
+  // `D extends Missing implements Known`, where `Missing` is not in the
+  // program: a call to `Known.m` on a `D` runs whatever `Missing` declares or
+  // inherits, which need not be `Known.m`.
+  auto* dex_known_m =
+      marianatrench::redex::create_void_method(scope, "LKnown;", "m");
+  make_interface(dex_known_m->get_class());
+  auto* dex_d = marianatrench::redex::create_class(
+      scope, "LD;", DexType::make_type("LMissing;"));
+  set_interfaces(dex_d->get_type(), {dex_known_m->get_class()});
+  auto* dex_method = marianatrench::redex::create_method(scope, "LCaller;", R"(
+    (method (public static) "LCaller;.run:()V"
+     (
+      (new-instance "LD;")
+      (move-result-pseudo-object v0)
+      (invoke-interface (v0) "LKnown;.m:()V")
+      (return-void)
+     )
+    )
+  )");
+
+  DexStore store("stores");
+  store.add_classes(scope);
+  auto context = test::make_context(store);
+
+  // The target stays unknown, but `Known.m` is one of the methods the call may
+  // run.
+  auto callees = context.call_graph->callees(context.methods->get(dex_method));
+  ASSERT_EQ(callees.size(), 1);
+  const auto& call_target = callees.front();
+  EXPECT_FALSE(call_target.resolved());
+  ASSERT_TRUE(call_target.is_virtual());
+  auto overrides = call_target.overrides();
+  EXPECT_EQ(
+      std::vector<const Method*>(overrides.begin(), overrides.end()),
+      std::vector<const Method*>{context.methods->get(dex_known_m)});
+}
+
+TEST_F(CallGraphTest, ReceiverTypeOutsideTheReferencedTypeResolvesReference) {
+  Scope scope;
+  create_object_class();
+
+  // `A` and `B` extend `Base` and implement `Greeter`, but `Base` does not.
+  // `Base` implements `Polite`, whose default `greet` `Greeter` overrides. The
+  // receiver's inferred type, the join `Base`, does not determine which
+  // `greet` runs: a lookup on `Base` finds `Polite.greet`, which neither an
+  // `A` nor a `B` runs. The call resolves through the reference.
+  auto* dex_polite_greet =
+      marianatrench::redex::create_void_method(scope, "LPolite;", "greet");
+  make_interface(dex_polite_greet->get_class());
+  auto* dex_greeter_greet =
+      marianatrench::redex::create_void_method(scope, "LGreeter;", "greet");
+  make_interface(dex_greeter_greet->get_class());
+  set_interfaces(
+      dex_greeter_greet->get_class(), {dex_polite_greet->get_class()});
+  auto* dex_base = marianatrench::redex::create_class(scope, "LBase;");
+  set_interfaces(dex_base->get_type(), {dex_polite_greet->get_class()});
+  auto* dex_a =
+      marianatrench::redex::create_class(scope, "LA;", dex_base->get_type());
+  set_interfaces(dex_a->get_type(), {dex_greeter_greet->get_class()});
+  auto* dex_b =
+      marianatrench::redex::create_class(scope, "LB;", dex_base->get_type());
+  set_interfaces(dex_b->get_type(), {dex_greeter_greet->get_class()});
+  auto* dex_method = marianatrench::redex::create_method(scope, "LCaller;", R"(
+    (method (public static) "LCaller;.run:(Z)V"
+     (
+      (load-param v1)
+      (if-eqz v1 :else)
+      (new-instance "LA;")
+      (move-result-pseudo-object v0)
+      (goto :join)
+      (:else)
+      (new-instance "LB;")
+      (move-result-pseudo-object v0)
+      (:join)
+      (invoke-interface (v0) "LGreeter;.greet:()V")
+      (return-void)
+     )
+    )
+  )");
+
+  DexStore store("stores");
+  store.add_classes(scope);
+  auto context = test::make_context(store);
+
+  const IRInstruction* invoke = nullptr;
+  for (const auto& entry :
+       cfg::InstructionIterable(dex_method->get_code()->cfg())) {
+    if (opcode::is_a_method_invoke(entry.insn->opcode())) {
+      invoke = entry.insn;
+    }
+  }
+  ASSERT_NE(invoke, nullptr);
+  EXPECT_EQ(
+      context.types->receiver_type(context.methods->get(dex_method), invoke),
+      dex_base->get_type());
+  EXPECT_EQ(
+      single_callee(context, dex_method),
+      context.methods->get(dex_greeter_greet));
+}
+
+TEST_F(CallGraphTest, ReceiverTypeKeepsInheritedClassMethod) {
+  Scope scope;
+  create_object_class();
+
+  // `Child extends Counter`, `Counter extends Missing`, where `Missing` is not
+  // in the input and implements the external `Listener`. No known supertype
+  // shows that a `Child` is a `Listener`, but every `Child` that receives
+  // `Listener.onEvent` runs `Counter.onEvent`: a method of the class chain
+  // runs ahead of any default method.
+  auto* dex_listener_on_event = marianatrench::redex::create_void_method(
+      scope,
+      "LListener;",
+      "onEvent",
+      /* parameter_types */ "",
+      /* return_type */ "V",
+      /* super */ nullptr,
+      /* is_static */ false,
+      /* is_private */ false,
+      /* is_native */ false,
+      /* is_abstract */ true);
+  auto* listener_class = type_class(dex_listener_on_event->get_class());
+  listener_class->set_access(ACC_PUBLIC | ACC_INTERFACE | ACC_ABSTRACT);
+  listener_class->set_external();
+  auto* dex_counter_on_event = marianatrench::redex::create_void_method(
+      scope,
+      "LCounter;",
+      "onEvent",
+      /* parameter_types */ "",
+      /* return_type */ "V",
+      /* super */ DexType::make_type("LMissing;"));
+  auto* dex_child = marianatrench::redex::create_class(
+      scope, "LChild;", dex_counter_on_event->get_class());
+  auto* dex_method = marianatrench::redex::create_method(scope, "LCaller;", R"(
+    (method (public static) "LCaller;.run:(LChild;)V"
+     (
+      (load-param-object v0)
+      (invoke-interface (v0) "LListener;.onEvent:()V")
+      (return-void)
+     )
+    )
+  )");
+
+  DexStore store("stores");
+  store.add_classes(scope);
+  auto context = test::make_context(store);
+
+  const IRInstruction* invoke = nullptr;
+  for (const auto& entry :
+       cfg::InstructionIterable(dex_method->get_code()->cfg())) {
+    if (opcode::is_a_method_invoke(entry.insn->opcode())) {
+      invoke = entry.insn;
+    }
+  }
+  ASSERT_NE(invoke, nullptr);
+  ASSERT_EQ(
+      context.types->receiver_type(context.methods->get(dex_method), invoke),
+      dex_child->get_type());
+  EXPECT_EQ(
+      single_callee(context, dex_method),
+      context.methods->get(dex_counter_on_event));
+}
+
+TEST_F(CallGraphTest, ObjectMethodOnInterfaceReceiverKeepsObjectMethod) {
+  Scope scope;
+  create_object_class();
+  scope.push_back(type_class(type::java_lang_Object()));
+
+  // `Trait` does not redeclare `hashCode`, so a lookup on it finds nothing.
+  // A call to `Object.hashCode` on a `Trait` still runs `Object.hashCode` or
+  // an override of it, ahead of any interface method: only `Impl.hashCode`,
+  // not `Other.hashCode`, overrides it in a class that implements `Trait`.
+  auto* dex_trait = marianatrench::redex::create_class(scope, "LTrait;");
+  make_interface(dex_trait->get_type());
+  auto* dex_impl_hash_code =
+      marianatrench::redex::create_method(scope, "LImpl;", R"(
+    (method (public) "LImpl;.hashCode:()I"
+     (
+      (const v0 1)
+      (return v0)
+     )
+    )
+  )");
+  set_interfaces(dex_impl_hash_code->get_class(), {dex_trait->get_type()});
+  marianatrench::redex::create_method(scope, "LOther;", R"(
+    (method (public) "LOther;.hashCode:()I"
+     (
+      (const v0 2)
+      (return v0)
+     )
+    )
+  )");
+  auto* dex_method = marianatrench::redex::create_method(scope, "LCaller;", R"(
+    (method (public static) "LCaller;.run:(LTrait;)I"
+     (
+      (load-param-object v0)
+      (invoke-virtual (v0) "Ljava/lang/Object;.hashCode:()I")
+      (move-result v1)
+      (return v1)
+     )
+    )
+  )");
+
+  DexStore store("stores");
+  store.add_classes(scope);
+  auto context = test::make_context(store);
+
+  auto callees = context.call_graph->callees(context.methods->get(dex_method));
+  ASSERT_EQ(callees.size(), 1);
+  const auto& call_target = callees.front();
+  ASSERT_TRUE(call_target.resolved());
+  ASSERT_TRUE(call_target.is_virtual());
+  EXPECT_EQ(
+      call_target.resolved_base_callee(),
+      context.methods->get(
+          DexMethod::get_method("Ljava/lang/Object;.hashCode:()I")->as_def()));
+  auto overrides = call_target.overrides();
+  EXPECT_EQ(
+      std::vector<const Method*>(overrides.begin(), overrides.end()),
+      std::vector<const Method*>{context.methods->get(dex_impl_hash_code)});
+}
+
+TEST_F(CallGraphTest, ObjectMethodOnInterfaceReceiverKeepsInheritedOverride) {
+  Scope scope;
+  create_object_class();
+  scope.push_back(type_class(type::java_lang_Object()));
+
+  // `Impl extends Base implements Trait`, and `Base`, which does not implement
+  // `Trait`, overrides `hashCode`. A call to `Object.hashCode` on a `Trait`
+  // may run `Base.hashCode`, which an `Impl` inherits, but not
+  // `Other.hashCode`.
+  auto* dex_trait = marianatrench::redex::create_class(scope, "LTrait;");
+  make_interface(dex_trait->get_type());
+  auto* dex_base_hash_code =
+      marianatrench::redex::create_method(scope, "LBase;", R"(
+    (method (public) "LBase;.hashCode:()I"
+     (
+      (const v0 1)
+      (return v0)
+     )
+    )
+  )");
+  auto* dex_impl = marianatrench::redex::create_class(
+      scope, "LImpl;", dex_base_hash_code->get_class());
+  set_interfaces(dex_impl->get_type(), {dex_trait->get_type()});
+  marianatrench::redex::create_method(scope, "LOther;", R"(
+    (method (public) "LOther;.hashCode:()I"
+     (
+      (const v0 2)
+      (return v0)
+     )
+    )
+  )");
+  auto* dex_method = marianatrench::redex::create_method(scope, "LCaller;", R"(
+    (method (public static) "LCaller;.run:(LTrait;)I"
+     (
+      (load-param-object v0)
+      (invoke-virtual (v0) "Ljava/lang/Object;.hashCode:()I")
+      (move-result v1)
+      (return v1)
+     )
+    )
+  )");
+
+  DexStore store("stores");
+  store.add_classes(scope);
+  auto context = test::make_context(store);
+
+  auto callees = context.call_graph->callees(context.methods->get(dex_method));
+  ASSERT_EQ(callees.size(), 1);
+  const auto& call_target = callees.front();
+  ASSERT_TRUE(call_target.resolved());
+  ASSERT_TRUE(call_target.is_virtual());
+  auto overrides = call_target.overrides();
+  EXPECT_EQ(
+      std::vector<const Method*>(overrides.begin(), overrides.end()),
+      std::vector<const Method*>{context.methods->get(dex_base_hash_code)});
+}
+
+TEST_F(CallGraphTest, ReceiverTypeKeepsInheritedObjectMethod) {
+  Scope scope;
+  create_object_class();
+  scope.push_back(type_class(type::java_lang_Object()));
+
+  // `Counter implements Named` inherits `Object.toString`, which implements
+  // `Named.toString`. `Object` is in the input, as it is with an SDK jar. A
+  // call on a `Named` may run `Object.toString`.
+  auto* dex_named_to_string = marianatrench::redex::create_void_method(
+      scope,
+      "LNamed;",
+      "toString",
+      /* parameter_types */ "",
+      /* return_type */ "Ljava/lang/String;",
+      /* super */ nullptr,
+      /* is_static */ false,
+      /* is_private */ false,
+      /* is_native */ false,
+      /* is_abstract */ true);
+  make_interface(dex_named_to_string->get_class());
+  auto* dex_counter = marianatrench::redex::create_class(scope, "LCounter;");
+  set_interfaces(dex_counter->get_type(), {dex_named_to_string->get_class()});
+  auto* dex_method = marianatrench::redex::create_method(scope, "LCaller;", R"(
+    (method (public static) "LCaller;.run:(LNamed;)V"
+     (
+      (load-param-object v0)
+      (invoke-interface (v0) "LNamed;.toString:()Ljava/lang/String;")
+      (return-void)
+     )
+    )
+  )");
+
+  DexStore store("stores");
+  store.add_classes(scope);
+  auto context = test::make_context(store);
+
+  auto callees = context.call_graph->callees(context.methods->get(dex_method));
+  ASSERT_EQ(callees.size(), 1);
+  const auto& call_target = callees.front();
+  ASSERT_TRUE(call_target.is_virtual());
+  const auto* object_to_string = context.methods->get(
+      DexMethod::get_method("Ljava/lang/Object;.toString:()Ljava/lang/String;")
+          ->as_def());
+  auto overrides = call_target.overrides();
+  EXPECT_NE(
+      std::find(overrides.begin(), overrides.end(), object_to_string),
+      overrides.end());
 }
 
 } // namespace marianatrench
