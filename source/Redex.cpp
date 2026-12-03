@@ -134,7 +134,7 @@ const DexMethod* MT_NULLABLE callee_without_side_effects(
   if (!opcode::is_a_method_invoke(instruction->opcode())) {
     return nullptr;
   }
-  const DexMethod* callee = resolve_method_deprecated(
+  const DexMethod* callee = resolve_method(
       instruction->get_method(), opcode_to_search(instruction), caller);
   if (callee == nullptr || !::assumenosideeffects(callee) ||
       method::is_init(callee)) {

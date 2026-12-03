@@ -383,7 +383,7 @@ void process_shim_target(
     receiver_type = method_spec.cls;
   }
 
-  const auto* dex_method = resolve_method_deprecated(
+  const auto* dex_method = resolve_method(
       type_class(receiver_type),
       method_spec.name,
       method_spec.proto,
@@ -469,7 +469,7 @@ void process_shim_reflection(
     return;
   }
 
-  auto dex_reflection_method = resolve_method_deprecated(
+  auto dex_reflection_method = resolve_method(
       type_class(reflection_type),
       method_spec.name,
       method_spec.proto,

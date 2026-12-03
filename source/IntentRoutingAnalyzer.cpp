@@ -97,7 +97,7 @@ class Transfer final : public InstructionAnalyzerBase<
       SendPointToSendTargetsDomain* /* current_state */) {
     LOG_OR_DUMP(context, 4, "Analyzing instruction: {}", show(instruction));
     DexMethodRef* dex_method_reference = instruction->get_method();
-    auto method = resolve_method_deprecated(
+    auto method = resolve_method(
         dex_method_reference,
         opcode_to_search(instruction->opcode()),
         context->method()->dex_method());

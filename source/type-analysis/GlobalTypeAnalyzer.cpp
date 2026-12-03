@@ -90,8 +90,8 @@ void scan_any_init_reachables(
     if (!opcode::is_a_method_invoke(insn->opcode())) {
       continue;
     }
-    auto callee_method_def = resolve_method_deprecated(
-        insn->get_method(), opcode_to_search(insn), method);
+    auto callee_method_def =
+        resolve_method(insn->get_method(), opcode_to_search(insn), method);
     if (!callee_method_def || callee_method_def->is_external() ||
         !callee_method_def->is_concrete()) {
       continue;
@@ -462,8 +462,8 @@ void GlobalTypeAnalysis::find_any_init_reachables(
       if (!opcode::is_a_method_invoke(insn->opcode())) {
         continue;
       }
-      auto callee_method_def = resolve_method_deprecated(
-          insn->get_method(), opcode_to_search(insn), method);
+      auto callee_method_def =
+          resolve_method(insn->get_method(), opcode_to_search(insn), method);
       if (!callee_method_def || callee_method_def->is_external() ||
           !callee_method_def->is_concrete()) {
         continue;
