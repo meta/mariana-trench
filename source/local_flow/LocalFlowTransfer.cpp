@@ -28,11 +28,6 @@ std::string static_field_name(const DexFieldRef* field) {
       "{}||{}", show(field->get_class()), field->get_name()->str());
 }
 
-bool is_interface_method(const DexMethodRef* method) {
-  const auto* klass = type_class(method->get_class());
-  return klass != nullptr && is_interface(klass);
-}
-
 } // namespace
 
 LocalFlowTransfer::LocalFlowTransfer(
@@ -637,14 +632,11 @@ LocalFlowTransfer::Callee LocalFlowTransfer::get_callee(
   }
 
   // Calls without dispatch target the declaring method; the referenced class
-  // may only inherit it (a super call's superclass, a Kotlin facade class).
-  // An interface super call (`I.super.m()`) keeps its reference: the resolver
-  // would look the method up in the caller's superclass instead.
-  bool interface_super_call =
-      opcode == OPCODE_INVOKE_SUPER && is_interface_method(method_ref);
-  if (callee_sig.empty() && !dispatches && !interface_super_call) {
-    const auto* declaring_method = resolve_method_deprecated(
-        method_ref, opcode_to_search(instruction), method_->dex_method());
+  // or interface may only inherit it (a super call's superclass or
+  // superinterface, a Kotlin facade class).
+  if (callee_sig.empty() && !dispatches) {
+    const auto* declaring_method =
+        resolve_invoke_method(instruction, method_->dex_method());
     if (declaring_method != nullptr) {
       callee_sig = show(declaring_method);
       callee_class = declaring_method->get_class();

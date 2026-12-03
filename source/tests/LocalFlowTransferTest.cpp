@@ -8,6 +8,7 @@
 #include <gtest/gtest.h>
 
 #include <DexStore.h>
+#include <DexUtil.h>
 #include <Show.h>
 
 #include <mariana-trench/ControlFlowGraphs.h>
@@ -329,6 +330,81 @@ TEST_F(LocalFlowTransferTest, SuperCallResolvesToDeclaringClass) {
   EXPECT_FALSE(has_node(constraints, NodeKind::ExactMeth, "LSuperMiddle;"));
   // C{LSuperTop;} resolves through the class record of LSuperTop;
   EXPECT_TRUE(result->relevant_types.contains(DexType::get_type("LSuperTop;")));
+}
+
+TEST_F(LocalFlowTransferTest, InterfaceSuperCallResolvesToDeclaringInterface) {
+  Scope scope;
+
+  // `LLoud;` only inherits the default method `greet` from `LGreeter;`:
+  // `Loud.super.greet()` targets `LGreeter;`.
+  auto* dex_greeter_greet =
+      marianatrench::redex::create_void_method(scope, "LGreeter;", "greet");
+  type_class(dex_greeter_greet->get_class())
+      ->set_access(ACC_PUBLIC | ACC_INTERFACE | ACC_ABSTRACT);
+  auto* dex_loud = marianatrench::redex::create_class(scope, "LLoud;");
+  dex_loud->set_access(ACC_PUBLIC | ACC_INTERFACE | ACC_ABSTRACT);
+  dex_loud->set_interfaces(
+      DexTypeList::make_type_list(
+          {const_cast<DexType*>(dex_greeter_greet->get_class())}));
+
+  auto* dex_method = marianatrench::redex::create_method(
+      scope,
+      "LChild;",
+      R"#(
+        (method (public) "LChild;.greet:()V"
+         (
+          (load-param-object v0)
+          (invoke-super (v0) "LLoud;.greet:()V")
+          (return-void)
+         )
+        )
+      )#");
+  type_class(dex_method->get_class())
+      ->set_interfaces(DexTypeList::make_type_list({dex_loud->get_type()}));
+
+  auto result = analyze_method(scope, dex_method);
+  ASSERT_TRUE(result.has_value());
+  const auto& constraints = result->constraints;
+
+  EXPECT_TRUE(has_node(constraints, NodeKind::ExactMeth, "LGreeter;||greet"));
+  EXPECT_FALSE(has_node(constraints, NodeKind::ExactMeth, "LLoud;"));
+}
+
+TEST_F(LocalFlowTransferTest, SuperCallResolvesToInheritedDefaultMethod) {
+  Scope scope;
+  create_object_class();
+
+  // `LBase;` only inherits the default method `greet` from `LGreeter;`:
+  // `super.greet()` in a subclass of `LBase;` targets `LGreeter;`.
+  auto* dex_greeter_greet =
+      marianatrench::redex::create_void_method(scope, "LGreeter;", "greet");
+  type_class(dex_greeter_greet->get_class())
+      ->set_access(ACC_PUBLIC | ACC_INTERFACE | ACC_ABSTRACT);
+  auto* dex_base = marianatrench::redex::create_class(scope, "LBase;");
+  dex_base->set_interfaces(
+      DexTypeList::make_type_list(
+          {const_cast<DexType*>(dex_greeter_greet->get_class())}));
+
+  auto* dex_method = marianatrench::redex::create_method(
+      scope,
+      "LChild;",
+      R"#(
+        (method (public) "LChild;.greet:()V"
+         (
+          (load-param-object v0)
+          (invoke-super (v0) "LBase;.greet:()V")
+          (return-void)
+         )
+        )
+      )#",
+      dex_base->get_type());
+
+  auto result = analyze_method(scope, dex_method);
+  ASSERT_TRUE(result.has_value());
+  const auto& constraints = result->constraints;
+
+  EXPECT_TRUE(has_node(constraints, NodeKind::ExactMeth, "LGreeter;||greet"));
+  EXPECT_FALSE(has_node(constraints, NodeKind::ExactMeth, "LBase;"));
 }
 
 TEST_F(LocalFlowTransferTest, StaticCallResolvesToDeclaringClass) {
