@@ -597,14 +597,14 @@ std::unique_ptr<GlobalTypeAnalyzer> GlobalTypeAnalysis::analyze(
       {CURRENT_PARTITION_LABEL, ArgumentTypeEnvironment()}});
   auto non_true_virtuals =
       mog::get_non_true_virtuals(*method_override_graph, scope);
-  const auto method_handle_fields = method::gather_method_handle_fields(scope);
+  const auto method_handle_pins = method::gather_method_handle_pins(scope);
   EligibleIfields eligible_ifields;
   if (m_only_aggregate_safely_inferrable_fields) {
     eligible_ifields =
         constant_propagation::gather_safely_inferable_ifield_candidates(
             scope,
             constant_propagation::gather_ifields_written_only_by_constructors(
-                scope, method_handle_fields),
+                scope, method_handle_pins),
             {},
             *method_override_graph);
   }
@@ -620,7 +620,7 @@ std::unique_ptr<GlobalTypeAnalyzer> GlobalTypeAnalysis::analyze(
                          non_true_virtuals,
                          m_any_init_reachables,
                          eligible_ifields,
-                         method_handle_fields,
+                         method_handle_pins,
                          m_only_aggregate_safely_inferrable_fields,
                          cg)
                    : std::make_unique<WholeProgramState>(
@@ -629,7 +629,7 @@ std::unique_ptr<GlobalTypeAnalyzer> GlobalTypeAnalysis::analyze(
                          non_true_virtuals,
                          m_any_init_reachables,
                          eligible_ifields,
-                         method_handle_fields,
+                         method_handle_pins,
                          m_only_aggregate_safely_inferrable_fields);
     trace_whole_program_state(*wps, options.log_method_types());
     trace_stats(*wps);
