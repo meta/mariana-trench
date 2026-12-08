@@ -33,6 +33,10 @@ class MockAndroidResources : public AndroidResources {
     return std::nullopt;
   }
 
+  std::optional<std::string> get_version_name() override {
+    return std::nullopt;
+  }
+
   std::optional<std::string> get_manifest_package_name() override {
     return std::nullopt;
   }
