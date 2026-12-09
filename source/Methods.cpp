@@ -43,7 +43,7 @@ const Method* Methods::get(
   if (!pointer) {
     throw exception_with_backtrace<std::logic_error>(fmt::format(
         "Method `{}` does not exist in the context",
-        Method(method, parameter_type_overrides)));
+        fmt::streamed(Method(method, parameter_type_overrides))));
   }
   return pointer;
 }

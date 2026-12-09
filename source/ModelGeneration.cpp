@@ -112,7 +112,8 @@ ModelGeneration::make_model_generators(
 
         if (!json.isObject()) {
           throw exception_with_backtrace<ModelGeneratorError>(fmt::format(
-              "Unable to parse `{}` as a valid models JSON.", entry.path()));
+              "Unable to parse `{}` as a valid models JSON.",
+              fmt::streamed(entry.path())));
         }
 
         auto [_, inserted] = generators.emplace(
@@ -123,13 +124,15 @@ ModelGeneration::make_model_generators(
           auto error = fmt::format(
               "Duplicate model generator {} defined at {}",
               identifier,
-              entry.path());
+              fmt::streamed(entry.path()));
           throw exception_with_backtrace<ModelGeneratorError>(error);
         }
         LOG(3, "Found model generator `{}`", identifier);
       } catch (const JsonValidationError& e) {
         auto error = fmt::format(
-            "Unable to parse generator at `{}`: {}", entry.path(), e.what());
+            "Unable to parse generator at `{}`: {}",
+            fmt::streamed(entry.path()),
+            e.what());
         LOG(1, error);
         EventLogger::log_event(
             "model_generator_error",
