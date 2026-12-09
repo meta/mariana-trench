@@ -14,6 +14,23 @@
 
 namespace marianatrench {
 
+namespace logger_detail {
+
+// Arguments without an fmt formatter are written with their `operator<<`.
+// fbsource builds fmt 9 with FMT_DEPRECATED_OSTREAM, which did this
+// implicitly; fmt 10+ needs `fmt::streamed`. Formattable types are passed
+// through, so output is unchanged.
+template <typename T>
+decltype(auto) format_arg(const T& value) {
+  if constexpr (fmt::is_formattable<T>::value) {
+    return (value);
+  } else {
+    return fmt::streamed(value);
+  }
+}
+
+} // namespace logger_detail
+
 class Logger {
  public:
   static void set_level(int level);
@@ -26,7 +43,9 @@ class Logger {
       int level,
       std::string_view format,
       const Args&... args) {
-    log(section, level, fmt::format(fmt::runtime(format), args...));
+    log(section,
+        level,
+        fmt::format(fmt::runtime(format), logger_detail::format_arg(args)...));
   }
 
   /* Evaluates to whether the default output descriptor is interactive. */

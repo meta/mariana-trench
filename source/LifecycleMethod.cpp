@@ -694,7 +694,7 @@ void LifecycleMethod::create_methods(
 
   LOG(1,
       "Created {} life-cycle methods for classes inheriting from `{}`",
-      methods_created_count,
+      methods_created_count.load(),
       base_class_name_);
 }
 

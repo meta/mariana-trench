@@ -10,6 +10,9 @@
 #include <boost/filesystem/fstream.hpp>
 #include <boost/range/adaptor/transformed.hpp>
 #include <fmt/format.h>
+#if FMT_VERSION >= 100000
+#include <fmt/ranges.h>
+#endif
 
 #include <mariana-trench/Assert.h>
 #include <mariana-trench/JsonReaderWriter.h>
