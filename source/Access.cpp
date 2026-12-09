@@ -98,7 +98,8 @@ std::string PathElement::to_string() const {
 
     case PathElement::Kind::IndexFromValueOf:
       return fmt::format(
-          "[<{}>]", Root(Root::Kind::Argument, parameter_position()));
+          "[<{}>]",
+          fmt::streamed(Root(Root::Kind::Argument, parameter_position())));
   }
 
   mt_unreachable();

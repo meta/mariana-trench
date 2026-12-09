@@ -394,7 +394,7 @@ void process_shim_target(
         "shim_method_not_found",
         fmt::format(
             "Could not resolve method for shim target: {} at instruction {} in caller: {}",
-            shim_target,
+            fmt::streamed(shim_target),
             show(instruction),
             caller->show()),
         /* verbosity_level */ 1);
@@ -462,7 +462,7 @@ void process_shim_reflection(
         "shim_reflection_type_resolution_failure",
         fmt::format(
             "Could not resolve receiver type for shim reflection target: {} at instruction: {} in caller: {}",
-            shim_reflection,
+            fmt::streamed(shim_reflection),
             show(instruction),
             caller->show()),
         /* verbosity_level */ 1);
@@ -480,7 +480,7 @@ void process_shim_reflection(
         "shim_reflection_method_not_found",
         fmt::format(
             "Could not resolve method for shim reflection target: {} at instruction {} in caller: {}",
-            shim_reflection,
+            fmt::streamed(shim_reflection),
             show(instruction),
             caller->show()),
         /* verbosity_level */ 1);
@@ -541,7 +541,7 @@ void process_shim_lifecycle(
         "shim_lifecycle_receiver_type_resolution_failure",
         fmt::format(
             "Could not resolve receiver type for shim lifecycle target: {} at instruction: {} in caller: {}",
-            shim_lifecycle,
+            fmt::streamed(shim_lifecycle),
             show(instruction),
             caller->show()),
         /* verbosity_level */ 1);
@@ -577,7 +577,7 @@ void process_shim_lifecycle(
         "shim_lifecycle_target_method_not_found",
         fmt::format(
             "Could not resolve any method for shim lifecycle target: `{}` at instruction: `{}` in caller: `{}`. {}",
-            shim_lifecycle,
+            fmt::streamed(shim_lifecycle),
             show(instruction),
             caller->show(),
             types_logging),

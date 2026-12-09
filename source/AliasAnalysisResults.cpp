@@ -97,7 +97,8 @@ std::ostream& operator<<(
   out << "InstructionAliasResults(\nregister_memory_locations_map={\n";
   for (const auto& [register_id, memory_locations] :
        results.register_memory_locations_map_) {
-    out << fmt::format("{} -> {},\n", register_id, memory_locations);
+    out << fmt::format(
+        "{} -> {},\n", register_id, fmt::streamed(memory_locations));
   }
 
   out << "},\nwidening_resolver=" << results.widening_resolver_;

@@ -29,8 +29,9 @@ const Field* Fields::get(const DexField* field) const {
   mt_assert(field != nullptr);
   const auto* pointer = set_.get(Field(field));
   if (!pointer) {
-    throw exception_with_backtrace<std::logic_error>(
-        fmt::format("Field `{}` does not exist in the context", Field(field)));
+    throw exception_with_backtrace<std::logic_error>(fmt::format(
+        "Field `{}` does not exist in the context",
+        fmt::streamed(Field(field))));
   }
   return pointer;
 }
