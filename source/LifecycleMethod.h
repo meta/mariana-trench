@@ -11,7 +11,6 @@
 
 #include <boost/container/flat_set.hpp>
 #include <fmt/format.h>
-#include <fmt/ranges.h>
 #include <json/json.h>
 
 #include <ConcurrentContainers.h>
@@ -82,8 +81,11 @@ class LifecycleMethodCall {
   }
 
   std::string to_string() const {
-    return fmt::format(
-        "{}({}){}", method_name_, fmt::join(argument_types_, ""), return_type_);
+    std::string arguments;
+    for (const auto& argument_type : argument_types_) {
+      arguments += argument_type;
+    }
+    return fmt::format("{}({}){}", method_name_, arguments, return_type_);
   }
 
   bool operator==(const LifecycleMethodCall& other) const;

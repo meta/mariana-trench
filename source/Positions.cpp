@@ -8,6 +8,7 @@
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
+#include <string_view>
 #include <unordered_map>
 
 #include <boost/algorithm/string.hpp>
@@ -224,7 +225,10 @@ void add_to_class_to_path_map(
           re2::StringPiece class_match;
           if (re2::RE2::PartialMatch(line, class_regex) &&
               re2::RE2::PartialMatch(line, class_regex, &class_match)) {
-            auto classname = fmt::format("L{}/{};", *package, class_match);
+            auto classname = fmt::format(
+                "L{}/{};",
+                *package,
+                std::string_view(class_match.data(), class_match.size()));
 
             class_to_path.update(
                 classname,
