@@ -25,6 +25,8 @@ class Heuristics final {
 
   static void init_from_file(const std::filesystem::path& heuristics_path);
 
+  static void reset();
+
   static const Heuristics& singleton();
 
   /**

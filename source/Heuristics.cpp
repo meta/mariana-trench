@@ -5,6 +5,8 @@
  * LICENSE file in the root directory of this source tree.
  */
 
+#include <memory>
+
 #include <mariana-trench/Heuristics.h>
 #include <mariana-trench/JsonReaderWriter.h>
 #include <mariana-trench/JsonValidation.h>
@@ -196,10 +198,15 @@ Heuristics::Heuristics()
   enforce_heuristics_consistency();
 }
 
+void Heuristics::reset() {
+  auto& heuristics = get_mutable_singleton();
+  std::destroy_at(&heuristics);
+  std::construct_at(&heuristics);
+}
+
 void Heuristics::init_from_file(const std::filesystem::path& heuristics_path) {
   // Create an `Heuristics` object with the default values.
   Json::Value value = JsonReader::parse_json_file(heuristics_path);
-  auto& heuristics = get_mutable_singleton();
   JsonValidation::validate_object(value);
   JsonValidation::check_unexpected_members(
       value,
@@ -226,6 +233,9 @@ void Heuristics::init_from_file(const std::filesystem::path& heuristics_path) {
        "propagation_max_output_path_leaves",
        "propagation_output_path_tree_widening_height",
        "propagation_max_collapse_depth"});
+
+  reset();
+  auto& heuristics = get_mutable_singleton();
 
   // Set the heuristics parameters that are specified in the JSON document.
 
