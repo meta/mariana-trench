@@ -8,7 +8,6 @@
 #include <fmt/format.h>
 #include <gtest/gtest.h>
 
-#include <DexLoader.h>
 #include <DexStore.h>
 #include <JarLoader.h>
 #include <RedexContext.h>
@@ -79,8 +78,7 @@ TEST_P(JsonModelGeneratorIntegrationTest, CompareModels) {
   DexMetadata dexmetadata;
   dexmetadata.set_id("classes");
   DexStore root_store(dexmetadata);
-  root_store.add_classes(load_classes_from_dex(
-      DexLocation::make_location("dex", dex_path.c_str())));
+  root_store.add_classes(test::load_classes_from_dex_file(dex_path));
   context.stores.push_back(root_store);
   const auto& options = *context.options;
   context.artificial_methods = std::make_unique<ArtificialMethods>(

@@ -9,6 +9,7 @@
 
 #include <boost/program_options.hpp>
 
+#include <DexVersion.h>
 #include <Tool.h>
 
 #include <mariana-trench/Context.h>
@@ -18,6 +19,9 @@ namespace marianatrench {
 class MarianaTrench : public Tool {
  public:
   MarianaTrench();
+
+  // The highest dex format version Mariana Trench loads.
+  static constexpr int k_max_dex_version = dex_version::kConstMethodHandles;
 
   void run(const boost::program_options::variables_map& variables) override;
 

@@ -125,6 +125,12 @@ Json::Value sorted_local_flow_json(const Json::Value& record);
 std::filesystem::path find_dex_path(
     const std::filesystem::path& test_directory);
 
+/**
+ * Loads the classes of a dex file, accepting every dex version that Mariana
+ * Trench itself loads.
+ */
+DexClasses load_classes_from_dex_file(const std::filesystem::path& dex_path);
+
 std::vector<std::string> sub_directories(
     const std::filesystem::path& directory);
 

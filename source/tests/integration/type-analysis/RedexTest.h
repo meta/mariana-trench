@@ -18,7 +18,6 @@
 #include <ConfigFiles.h>
 #include <Debug.h>
 #include <DexClass.h>
-#include <DexLoader.h>
 #include <DexStore.h>
 #include <IRAssembler.h>
 #include <PassManager.h>
@@ -122,11 +121,10 @@ struct RedexIntegrationTest : public test::Test {
 
     dex_metadata.set_id("classes");
     DexStore root_store(dex_metadata);
-    root_store.add_classes(
-        load_classes_from_dex(DexLocation::make_location("dex", dex_file)));
+    root_store.add_classes(test::load_classes_from_dex_file(dex_file));
     if (secondary_dex_file) {
-      root_store.add_classes(load_classes_from_dex(
-          DexLocation::make_location("dex", secondary_dex_file)));
+      root_store.add_classes(
+          test::load_classes_from_dex_file(secondary_dex_file));
     }
     classes = root_store.get_dexen().back();
     stores.emplace_back(std::move(root_store));

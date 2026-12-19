@@ -11,7 +11,6 @@
 #include <gtest/gtest.h>
 #include <json/json.h>
 
-#include <DexLoader.h>
 #include <DexStore.h>
 #include <RedexContext.h>
 
@@ -115,8 +114,7 @@ TEST_P(IntegrationTest, CompareLocalFlows) {
   DexMetadata dexmetadata;
   dexmetadata.set_id("classes");
   DexStore root_store(dexmetadata);
-  root_store.add_classes(load_classes_from_dex(
-      DexLocation::make_location("dex", dex_path.c_str())));
+  root_store.add_classes(test::load_classes_from_dex_file(dex_path));
   context.stores.push_back(root_store);
 
   // Initialize infrastructure

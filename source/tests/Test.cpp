@@ -13,11 +13,13 @@
 #include <fmt/format.h>
 #include <gtest/gtest.h>
 
+#include <DexLoader.h>
 #include <RedexContext.h>
 
 #include <mariana-trench/ClassProperties.h>
 #include <mariana-trench/Fields.h>
 #include <mariana-trench/JsonReaderWriter.h>
+#include <mariana-trench/MarianaTrench.h>
 #include <mariana-trench/shim-generator/ShimGeneration.h>
 #include <mariana-trench/tests/Test.h>
 
@@ -370,6 +372,16 @@ std::filesystem::path find_dex_path(
   }
 
   throw std::logic_error("Unable to find .dex");
+}
+
+DexClasses load_classes_from_dex_file(const std::filesystem::path& dex_path) {
+  return load_classes_from_dex(
+      DexLocation::make_location("dex", dex_path.native()),
+      /* stats */ nullptr,
+      /* input_dex_version */ nullptr,
+      /* balloon */ true,
+      /* throw_on_balloon_error */ true,
+      /* support_dex_version */ MarianaTrench::k_max_dex_version);
 }
 
 std::vector<std::string> sub_directories(
