@@ -14,6 +14,7 @@
 #include <RedexContext.h>
 
 #include <mariana-trench/JsonValidation.h>
+#include <mariana-trench/MethodContext.h>
 #include <mariana-trench/Model.h>
 #include <mariana-trench/Redex.h>
 #include <mariana-trench/SourceSinkRule.h>
@@ -23,6 +24,66 @@
 namespace marianatrench {
 
 class ModelTest : public test::Test {};
+
+TEST_F(ModelTest, MethodContextKeepsLibraryAncestorOnUnknownThisCall) {
+  Scope scope;
+  // Missing may extend Library. Both chains end at a missing definition, so
+  // Library.m is a possible target even though the intervals are disjoint.
+  auto* library_method = marianatrench::redex::create_void_method(
+      scope, "LLibrary;", "m", "", "V", DexType::make_type("LOtherMissing;"));
+  library_method->make_non_concrete();
+  library_method->set_access(ACC_PUBLIC);
+  library_method->set_virtual(true);
+  library_method->set_external();
+  type_class(library_method->get_class())->set_external();
+  auto* run = marianatrench::redex::create_method(
+      scope,
+      "LCaller;",
+      R"(
+        (method (public) "LCaller;.run:()V"
+         (
+          (load-param-object v0)
+          (invoke-virtual (v0) "LMissing;.m:()V")
+          (return-void)
+         )
+        )
+      )",
+      DexType::make_type("LMissing;"));
+  DexStore store("store");
+  store.add_classes(scope);
+  auto context = test::make_context(store);
+  context.class_intervals = std::make_unique<ClassIntervals>(
+      *context.options, context.options->analysis_mode(), context.stores);
+  const auto* caller = context.methods->get(run);
+  const auto* callee = context.methods->get(library_method);
+  auto calls = context.call_graph->callees(caller);
+  ASSERT_EQ(calls.size(), 1);
+  ASSERT_FALSE(calls.front().resolved());
+  const auto& receiver =
+      context.class_intervals->get_interval(caller->get_class());
+  ASSERT_TRUE(
+      receiver.meet(context.class_intervals->get_interval(callee->get_class()))
+          .is_bottom());
+
+  Registry registry(context);
+  const auto* sink = context.kind_factory->get("TestSink");
+  auto library_model = registry.get(callee);
+  library_model.add_sink(
+      AccessPath(Root(Root::Kind::Argument, 0)),
+      test::make_leaf_taint_config(sink),
+      *context.heuristics);
+  registry.set(library_model);
+  auto previous = registry.get(caller);
+  Model next(caller, context);
+  MethodContext method_context(context, registry, previous, next);
+  auto model = method_context.model_at_callsite(
+      calls.front(),
+      method_context.position(),
+      {caller->get_class()},
+      {std::nullopt},
+      CallClassIntervalContext(receiver, /* preserves_type_context */ true));
+  EXPECT_THAT(model.sink_kinds(), testing::UnorderedElementsAre(sink));
+}
 
 TEST_F(ModelTest, remove_kinds) {
   Scope scope;

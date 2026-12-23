@@ -1,0 +1,20 @@
+[
+  {
+    "method": "LSibling;.m:(LData;LData;)V",
+    "sinks": [
+      {
+        "kind": "TestSink",
+        "port": "Argument(1)"
+      }
+    ]
+  },
+  {
+    "method": "LChild;.m:(LData;LData;)V",
+    "sinks": [
+      {
+        "kind": "TestSink",
+        "port": "Argument(2)"
+      }
+    ]
+  }
+]

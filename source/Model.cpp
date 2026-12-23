@@ -396,23 +396,25 @@ Model Model::at_callsite(
 
   auto narrowed_class_interval_context = class_interval_context;
   if (class_interval_context.preserves_type_context()) {
-    // When it is a "this.*" call, `callee`'s class is within the class
-    // hierarchy of `caller`'s class (could be child or parent). The class
-    // interval should be the more precise/derived interval.
-    auto narrowed_interval = class_interval_context.callee_interval().meet(
-        context.class_intervals->get_interval(callee->get_class()));
-    // Intervals should intersect for this.* calls.
-    mt_assert_log(
-        !narrowed_interval.is_bottom(),
-        "Caller and callee intervals do not intersect. Caller: %s %s, Callee: %s %s",
-        show(caller).c_str(),
-        show(class_interval_context.callee_interval()).c_str(),
-        show(callee).c_str(),
-        show(context.class_intervals->get_interval(callee->get_class()))
-            .c_str());
-
-    narrowed_class_interval_context = CallClassIntervalContext(
-        narrowed_interval, class_interval_context.preserves_type_context());
+    const auto& receiver_interval = class_interval_context.callee_interval();
+    const auto& callee_interval =
+        context.class_intervals->get_interval(callee->get_class());
+    const auto narrowed_interval = receiver_interval.meet(callee_interval);
+    if (narrowed_interval.is_bottom()) {
+      // A missing superclass can put the receiver and callee in different
+      // trees. Even the original receiver interval would discard inherited
+      // frames in KindFrames, so break the type context at this edge.
+      LOG(3,
+          "Resetting type context for disjoint intervals. Caller: {} {}, Callee: {} {}",
+          show(caller),
+          receiver_interval,
+          show(callee),
+          callee_interval);
+      narrowed_class_interval_context = CallClassIntervalContext();
+    } else {
+      narrowed_class_interval_context = CallClassIntervalContext(
+          narrowed_interval, /* preserves_type_context */ true);
+    }
   }
 
   auto caller_class_interval =

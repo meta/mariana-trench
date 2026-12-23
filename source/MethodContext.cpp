@@ -73,8 +73,25 @@ Model MethodContext::model_at_callsite(
         !call_target.joins_possible_targets(*context_.heuristics)) {
       return model;
     }
-    // A virtual call whose target is unknown may run any of these methods.
+    // A cast can narrow `this` to a subclass. If the receiver type is
+    // unknown or the hierarchy is incomplete, we still know the caller.
+    auto this_interval = ClassIntervals::Interval::top();
+    if (class_interval_context.preserves_type_context()) {
+      const auto& declared = class_intervals.get_interval(caller->get_class());
+      const auto& inferred = class_interval_context.callee_interval();
+      this_interval = inferred.leq(declared) ? inferred : declared;
+    }
+
+    // A missing superclass can hide a library ancestor, but not an app
+    // ancestor (see PossibleCallTargets). Interfaces have the top interval.
     for (const auto* possible_target : call_target.overrides()) {
+      if (!this_interval.is_top() &&
+          !possible_target->dex_method()->is_external() &&
+          this_interval
+              .meet(class_intervals.get_interval(possible_target->get_class()))
+              .is_bottom()) {
+        continue;
+      }
       model.join_with(registry.get(possible_target)
                           .at_callsite(
                               caller,

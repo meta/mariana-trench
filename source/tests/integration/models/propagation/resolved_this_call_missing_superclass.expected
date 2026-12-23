@@ -1,0 +1,107 @@
+{
+  "metadata" :
+  {
+    "@generated" : true
+  },
+  "models" :
+  [
+    {
+      "method" : "LBase;.m:(LData;)V",
+      "position" :
+      {
+        "line" : 0,
+        "path" : "Base.java"
+      },
+      "sinks" :
+      [
+        {
+          "port" : "Argument(1)",
+          "taint" :
+          [
+            {
+              "call_info" :
+              {
+                "call_kind" : "Origin",
+                "port" : "Argument(0)",
+                "position" :
+                {
+                  "line" : 1,
+                  "path" : "Base.java"
+                }
+              },
+              "kinds" :
+              [
+                {
+                  "callee_interval" :
+                  [
+                    0,
+                    1
+                  ],
+                  "kind" : "TestSink",
+                  "origins" :
+                  [
+                    {
+                      "method" : "LSink;.static_sink:(LData;)V",
+                      "port" : "Argument(0)"
+                    }
+                  ],
+                  "preserves_type_context" : true
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "method" : "LFlow;.flow:(LData;)V",
+      "position" :
+      {
+        "line" : 1,
+        "path" : "Flow.java"
+      },
+      "sinks" :
+      [
+        {
+          "port" : "Argument(1)",
+          "taint" :
+          [
+            {
+              "call_info" :
+              {
+                "call_kind" : "CallSite",
+                "port" : "Argument(1)",
+                "position" :
+                {
+                  "line" : 2,
+                  "path" : "Flow.java"
+                },
+                "resolves_to" : "LBase;.m:(LData;)V"
+              },
+              "kinds" :
+              [
+                {
+                  "callee_interval" :
+                  [
+                    0,
+                    1
+                  ],
+                  "distance" : 1,
+                  "kind" : "TestSink",
+                  "origins" :
+                  [
+                    {
+                      "method" : "LSink;.static_sink:(LData;)V",
+                      "port" : "Argument(0)"
+                    }
+                  ],
+                  "preserves_type_context" : false
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

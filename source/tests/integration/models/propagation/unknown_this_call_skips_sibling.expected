@@ -1,0 +1,142 @@
+{
+  "metadata" :
+  {
+    "@generated" : true
+  },
+  "models" :
+  [
+    {
+      "method" : "LChild;.m:(LData;LData;)V",
+      "position" :
+      {
+        "path" : "Child.java"
+      },
+      "sinks" :
+      [
+        {
+          "port" : "Argument(2)",
+          "taint" :
+          [
+            {
+              "call_info" :
+              {
+                "call_kind" : "Declaration"
+              },
+              "kinds" :
+              [
+                {
+                  "kind" : "TestSink",
+                  "origins" :
+                  [
+                    {
+                      "method" : "LChild;.m:(LData;LData;)V",
+                      "port" : "Argument(2)"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "method" : "LFlow;.flow:(LData;LData;)V",
+      "position" :
+      {
+        "line" : 0,
+        "path" : "Flow.java"
+      },
+      "sinks" :
+      [
+        {
+          "port" : "Argument(2)",
+          "taint" :
+          [
+            {
+              "call_info" :
+              {
+                "call_kind" : "Origin",
+                "port" : "Argument(2)",
+                "position" :
+                {
+                  "line" : 1,
+                  "path" : "Flow.java"
+                }
+              },
+              "kinds" :
+              [
+                {
+                  "callee_interval" :
+                  [
+                    4,
+                    9
+                  ],
+                  "kind" : "TestSink",
+                  "origins" :
+                  [
+                    {
+                      "method" : "LChild;.m:(LData;LData;)V",
+                      "port" : "Argument(2)"
+                    }
+                  ],
+                  "preserves_type_context" : true
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "method" : "LFlow;.flowAfterCast:(LData;LData;)V",
+      "position" :
+      {
+        "line" : 1,
+        "path" : "Flow.java"
+      }
+    },
+    {
+      "method" : "LOtherChild;.n:()V",
+      "position" :
+      {
+        "path" : "OtherChild.java"
+      }
+    },
+    {
+      "method" : "LSibling;.m:(LData;LData;)V",
+      "position" :
+      {
+        "path" : "Sibling.java"
+      },
+      "sinks" :
+      [
+        {
+          "port" : "Argument(1)",
+          "taint" :
+          [
+            {
+              "call_info" :
+              {
+                "call_kind" : "Declaration"
+              },
+              "kinds" :
+              [
+                {
+                  "kind" : "TestSink",
+                  "origins" :
+                  [
+                    {
+                      "method" : "LSibling;.m:(LData;LData;)V",
+                      "port" : "Argument(1)"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
