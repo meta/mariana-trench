@@ -209,18 +209,29 @@ else()
                         DEPENDS java-class-${name})
     else()
       message(STATUS "USING D8 ${name}")
+      # A case can set the minimum API level d8 compiles it for in a `min_api`
+      # file, for example 26 so that d8 emits an invoke-polymorphic. Adding,
+      # removing or editing the file reconfigures the build.
+      file(GLOB min_api_file CONFIGURE_DEPENDS "${test_directory}/min_api")
+      set(min_api_arguments "")
+      if (min_api_file)
+        set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${min_api_file}")
+        file(STRINGS "${min_api_file}" min_api LIMIT_COUNT 1)
+        set(min_api_arguments --min-api ${min_api})
+      endif()
       add_custom_command(OUTPUT java-dex-${name}.dex
                         COMMAND
                           mkdir java-dex-${name}-tmp
                         COMMAND
                           ${ANDROID_D8}
+                          ${min_api_arguments}
                           $<TARGET_PROPERTY:java-class-${name},JAR_FILE>
                           --output java-dex-${name}-tmp/
                         COMMAND
                           mv java-dex-${name}-tmp/classes.dex java-dex-${name}.dex
                         COMMAND
                           rm -r java-dex-${name}-tmp
-                        DEPENDS java-class-${name})
+                        DEPENDS java-class-${name} ${min_api_file})
     endif()
     add_custom_target(java-dex-${name} DEPENDS java-dex-${name}.dex)
     set_property(TARGET java-dex-${name} PROPERTY EXCLUDE_FROM_ALL TRUE)

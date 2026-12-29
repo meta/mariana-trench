@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Only Android lint reads this file. Lint assumes a minimum API level of 21
+  unless a manifest sets another, so it would otherwise flag the method handle
+  calls in this case. Keep android:minSdkVersion equal to the value in the
+  case's min_api file (26), the level d8 compiles this case for.
+-->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.facebook.marianatrench.integrationtests">
+  <uses-sdk android:minSdkVersion="26" />
+</manifest>
